@@ -5,7 +5,8 @@
   nrmcp <tool> -          read the JSON arguments from stdin (large bodies)
 
 The result of export_flows, get_flow and get_context can hold credentials.
-Pipe the output into a filter; never print it whole.
+Pipe the output into a filter; never print it whole. For those three tools
+nrmcp refuses to write to a terminal unless --force is given.
 
 The API key is read from Aegis through `aegis-login pipe` on every call. It is
 held in memory only: never in argv, the environment, a file or any output.
@@ -21,6 +22,7 @@ import urllib.request
 URL = os.environ.get("NRMCP_URL", "http://192.168.52.19:3000/mcp")
 # Aegis secret id of homeassistant/house-nodered-mcp-apikey. An id, not a secret.
 KEY_ID = "019f815b-e54b-70e9-86d0-febc8215d0e2"
+SENSITIVE = {"export_flows", "get_flow", "get_context"}
 
 
 def api_key():
@@ -58,10 +60,15 @@ def call(tool, arguments):
 
 
 def main():
-    if len(sys.argv) not in (2, 3) or sys.argv[1] in ("-h", "--help"):
+    argv = [a for a in sys.argv[1:] if a != "--force"]
+    force = len(argv) != len(sys.argv) - 1
+    if len(argv) not in (1, 2) or argv[0] in ("-h", "--help"):
         sys.exit(__doc__)
-    tool = sys.argv[1]
-    src = sys.argv[2] if len(sys.argv) == 3 else "{}"
+    tool = argv[0]
+    src = argv[1] if len(argv) == 2 else "{}"
+    if tool in SENSITIVE and sys.stdout.isatty() and not force:
+        sys.exit(f"nrmcp: refusing to print {tool} output to a terminal (it can hold credentials); "
+                 "pipe it into a filter, or pass --force")
     try:
         arguments = json.loads(sys.stdin.read() if src == "-" else src)
     except json.JSONDecodeError as e:
