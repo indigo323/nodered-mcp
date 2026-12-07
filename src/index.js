@@ -74,6 +74,24 @@ function buildServer() {
     }
   );
 
+  // Read-only. There is deliberately no write counterpart: nothing in this
+  // server may POST /flows; single-tab deploys go through PUT /flow/:id.
+  server.tool(
+    "export_flows",
+    "Read-only export of the full flow set via GET /flows: {rev, flows: [...]}. " +
+      "Flow JSON can hold inline credentials -- call this from a script that filters the result.",
+    {},
+    async () => {
+      const r = await nrFetch("/flows");
+      return toolResult({
+        ok: r.ok,
+        debug: r.debug,
+        rev: r.ok ? (r.data?.rev ?? null) : null,
+        flows: r.ok ? (r.data?.flows ?? null) : null,
+      });
+    }
+  );
+
   server.tool(
     "get_flow",
     "Get the full JSON for a single flow tab by id.",
@@ -140,9 +158,11 @@ function buildServer() {
     {
       scope: z.enum(["global", "flow"]).default("global").describe("Context scope"),
       id: z.string().optional().describe("Flow id, required when scope is 'flow'"),
+      key: z.string().optional().describe("Single context key to read; omit to read every key in the scope"),
     },
-    async ({ scope, id }) => {
-      const path = scope === "flow" ? `/context/flow/${encodeURIComponent(id)}` : "/context/global";
+    async ({ scope, id, key }) => {
+      const base = scope === "flow" ? `/context/flow/${encodeURIComponent(id)}` : "/context/global";
+      const path = key ? `${base}/${encodeURIComponent(key)}` : base;
       const r = await nrFetch(path);
       return toolResult({ ok: r.ok, debug: r.debug, context: r.data });
     }

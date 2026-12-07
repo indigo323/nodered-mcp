@@ -6,13 +6,19 @@ No third-party Node-RED client libraries — plain `fetch` calls only.
 ## Tools
 
 - `list_flows` — GET /flows, returns tab id/label list
+- `export_flows` — GET /flows, returns `{rev, flows}` for the whole instance.
+  Read-only; there is no `POST /flows` tool. Flow JSON can hold inline
+  credentials, so call it from a script that filters the result.
 - `get_flow` — GET /flow/:id
 - `deploy_flow` — PUT /flow/:id (single-tab replace, never touches other tabs).
   Reads the existing tab first and logs existing vs. incoming node count so an
   accidental overwrite is obvious.
 - `create_flow` — POST /flow (single new tab, not the whole flowset)
 - `get_nodes` — GET /nodes
-- `get_context` — GET /context/global (requires Context API enabled on the target instance)
+- `get_context` — GET /context/global or /context/flow/:id; pass `key` to read
+  one key (`/context/global/:key`, `/context/flow/:id/:key`). Requires the
+  Context API enabled on the target instance.
+- `inject_node` — POST /inject/:id, fires an already-deployed inject node
 - `install_modules` — POST /nodes `{module}`. **Runs `npm install` inside the
   Node-RED runtime.** This is equivalent to shell access on that host — there
   is no allowlist. Do not expose this server to anything you wouldn't hand a
