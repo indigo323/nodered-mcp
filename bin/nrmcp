@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""nrmcp -- call one nodered-mcp tool and print its JSON payload on stdout.
+
+  nrmcp <tool> ['<json arguments>']
+  nrmcp <tool> -          read the JSON arguments from stdin (large bodies)
+
+The result of export_flows, get_flow and get_context can hold credentials.
+Pipe the output into a filter; never print it whole.
+
+The API key is read from Aegis through `aegis-login pipe` on every call. It is
+held in memory only: never in argv, the environment, a file or any output.
+Exit status is non-zero on an HTTP, JSON-RPC or tool failure (ok: false).
+"""
+import json
+import os
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+
+URL = os.environ.get("NRMCP_URL", "http://192.168.52.19:3000/mcp")
+# Aegis secret id of homeassistant/house-nodered-mcp-apikey. An id, not a secret.
+KEY_ID = "019f815b-e54b-70e9-86d0-febc8215d0e2"
+
+
+def api_key():
+    p = subprocess.run(["aegis-login", "pipe", KEY_ID], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    key = p.stdout.decode().strip()
+    if p.returncode != 0 or not key:
+        sys.exit("nrmcp: could not read the API key from Aegis (aegis-login pipe failed)")
+    return key
+
+
+def call(tool, arguments):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
+    req = urllib.request.Request(URL, data=json.dumps(body).encode(), method="POST", headers={
+        "x-api-key": api_key(),
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            raw = resp.read().decode()
+    except urllib.error.HTTPError as e:
+        sys.exit(f"nrmcp: HTTP {e.code} from {URL}")
+    except urllib.error.URLError as e:
+        sys.exit(f"nrmcp: cannot reach {URL}: {e.reason}")
+    # The server answers as a server-sent event stream; the message is the last data: line.
+    data = [line[5:] for line in raw.splitlines() if line.startswith("data:")]
+    msg = json.loads(data[-1] if data else raw)
+    if "error" in msg:
+        sys.exit(f"nrmcp: JSON-RPC error {msg['error'].get('code')}: {msg['error'].get('message')}")
+    result = msg["result"]
+    text = result["content"][0]["text"]
+    if result.get("isError"):
+        sys.exit(f"nrmcp: {tool} failed: {text[:300]}")
+    return json.loads(text)
+
+
+def main():
+    if len(sys.argv) not in (2, 3) or sys.argv[1] in ("-h", "--help"):
+        sys.exit(__doc__)
+    tool = sys.argv[1]
+    src = sys.argv[2] if len(sys.argv) == 3 else "{}"
+    try:
+        arguments = json.loads(sys.stdin.read() if src == "-" else src)
+    except json.JSONDecodeError as e:
+        sys.exit(f"nrmcp: arguments are not valid JSON: {e}")
+    payload = call(tool, arguments)
+    if payload.get("ok") is False:
+        sys.exit(f"nrmcp: {tool} returned ok=false: {json.dumps(payload.get('debug'))}")
+    json.dump(payload, sys.stdout)
+    sys.stdout.write("\n")
+
+
+if __name__ == "__main__":
+    main()
